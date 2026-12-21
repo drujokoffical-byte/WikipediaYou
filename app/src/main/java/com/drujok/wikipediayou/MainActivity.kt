@@ -1,0 +1,486 @@
+package com.drujok.wikipediayou
+
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import android.speech.tts.TextToSpeech
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.compose.animation.*
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.util.Locale
+
+data class WikiArticle(
+    val title: String,
+    val snippet: String,
+    val fullText: String = "",
+    val imageUrl: String? = null,
+    val lang: String = "ru",
+    val savedAt: Long = System.currentTimeMillis()
+)
+
+class WikiStore(context: Context) {
+    private val prefs = context.getSharedPreferences("wikipediayou_store", Context.MODE_PRIVATE)
+
+    fun loadList(key: String): List<WikiArticle> {
+        val raw = prefs.getString(key, "[]") ?: "[]"
+        return runCatching {
+            val arr = JSONArray(raw)
+            List(arr.length()) { i ->
+                val o = arr.getJSONObject(i)
+                WikiArticle(
+                    title = o.getString("title"),
+                    snippet = o.optString("snippet", ""),
+                    fullText = o.optString("fullText", ""),
+                    imageUrl = o.optString("imageUrl").takeIf { it.isNotEmpty() },
+                    lang = o.optString("lang", "ru"),
+                    savedAt = o.optLong("savedAt", 0L)
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun saveList(key: String, list: List<WikiArticle>) {
+        val arr = JSONArray()
+        list.take(100).forEach { a ->
+            arr.put(JSONObject().apply {
+                put("title", a.title)
+                put("snippet", a.snippet)
+                put("fullText", a.fullText)
+                put("imageUrl", a.imageUrl ?: "")
+                put("lang", a.lang)
+                put("savedAt", a.savedAt)
+            })
+        }
+        prefs.edit().putString(key, arr.toString()).apply()
+    }
+
+    fun getString(key: String, default: String): String = prefs.getString(key, default) ?: default
+    fun putString(key: String, value: String) = prefs.edit().putString(key, value).apply()
+    fun getFloat(key: String, default: Float): Float = prefs.getFloat(key, default)
+    fun putFloat(key: String, value: Float) = prefs.edit().putFloat(key, value).apply()
+}
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            val context = LocalContext.current
+            val store = remember { WikiStore(context) }
+            var themeMode by remember { mutableStateOf(store.getString("theme", "system")) }
+            val darkTheme = when (themeMode) {
+                "dark" -> true
+                "light" -> false
+                else -> isSystemInDarkTheme()
+            }
+            val colorScheme = when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+                    if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+                }
+                darkTheme -> darkColorScheme()
+                else -> lightColorScheme()
+            }
+            MaterialTheme(colorScheme = colorScheme) {
+                WikipediaYouApp(themeMode = themeMode, onThemeChange = {
+                    themeMode = it
+                    store.putString("theme", it)
+                })
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun WikipediaYouApp(themeMode: String, onThemeChange: (String) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val store = remember { WikiStore(context) }
+
+    var currentTab by remember { mutableStateOf(0) } // 0=Поиск, 1=Офлайн, 2=Избранное, 3=История, 4=Настройки
+    var lang by remember { mutableStateOf(store.getString("lang", "ru")) }
+    var fontSize by remember { mutableStateOf(store.getFloat("fontSize", 16f)) }
+    var query by remember { mutableStateOf("") }
+
+    var searchResults by remember { mutableStateOf<List<WikiArticle>>(emptyList()) }
+    var offlineList by remember { mutableStateOf(store.loadList("offline")) }
+    var favorites by remember { mutableStateOf(store.loadList("favorites")) }
+    var history by remember { mutableStateOf(store.loadList("history")) }
+
+    var isLoading by remember { mutableStateOf(false) }
+    var activeArticle by remember { mutableStateOf<WikiArticle?>(null) }
+    var isTtsSpeaking by remember { mutableStateOf(false) }
+
+    var tts by remember { mutableStateOf<TextToSpeech?>(null) }
+    DisposableEffect(Unit) {
+        val engine = TextToSpeech(context) {}
+        tts = engine
+        onDispose { engine.stop(); engine.shutdown() }
+    }
+
+    fun doSearch(q: String) {
+        if (q.isBlank()) return
+        scope.launch {
+            isLoading = true
+            searchResults = runCatching { searchWikipedia(q, lang) }.getOrDefault(emptyList())
+            isLoading = false
+        }
+    }
+
+    fun openArticle(article: WikiArticle, forceOffline: Boolean = false) {
+        val saved = offlineList.find { it.title == article.title && it.lang == article.lang }
+        if (saved != null && saved.fullText.isNotEmpty()) {
+            activeArticle = saved
+            val upd = listOf(saved) + history.filter { it.title != saved.title }
+            history = upd
+            store.saveList("history", upd)
+            if (forceOffline) return
+        } else {
+            activeArticle = article.copy(fullText = "Загрузка статьи...")
+        }
+
+        scope.launch {
+            val loaded = runCatching { fetchArticleFull(article.title, article.lang) }.getOrNull()
+            if (loaded != null) {
+                activeArticle = loaded
+                val upd = listOf(loaded) + history.filter { it.title != loaded.title }
+                history = upd
+                store.saveList("history", upd)
+            } else if (saved == null) {
+                activeArticle = article.copy(fullText = "Не удалось загрузить статью. Проверь интернет или открой сохранённую в разделе «Офлайн».")
+            }
+        }
+    }
+
+    fun openRandomArticle() {
+        scope.launch {
+            isLoading = true
+            val rnd = runCatching { fetchRandomArticle(lang) }.getOrNull()
+            isLoading = false
+            if (rnd != null) openArticle(rnd)
+            else Toast.makeText(context, "Ошибка сети", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun toggleOffline(article: WikiArticle) {
+        val exists = offlineList.any { it.title == article.title && it.lang == article.lang }
+        val upd = if (exists) {
+            offlineList.filter { !(it.title == article.title && it.lang == article.lang) }
+        } else {
+            listOf(article) + offlineList
+        }
+        offlineList = upd
+        store.saveList("offline", upd)
+        Toast.makeText(context, if (exists) "Удалено из офлайна" else "Сохранено для офлайна", Toast.LENGTH_SHORT).show()
+    }
+
+    fun toggleFavorite(article: WikiArticle) {
+        val exists = favorites.any { it.title == article.title && it.lang == article.lang }
+        val upd = if (exists) favorites.filter { !(it.title == article.title && it.lang == article.lang) } else listOf(article) + favorites
+        favorites = upd
+        store.saveList("favorites", upd)
+        Toast.makeText(context, if (exists) "Убрано из избранного" else "Добавлено в избранное", Toast.LENGTH_SHORT).show()
+    }
+
+    fun speakArticle(article: WikiArticle) {
+        val engine = tts ?: return
+        if (isTtsSpeaking) {
+            engine.stop()
+            isTtsSpeaking = false
+        } else {
+            engine.language = Locale(article.lang)
+            engine.speak(article.fullText.take(3500), TextToSpeech.QUEUE_FLUSH, null, "wiki_tts")
+            isTtsSpeaking = true
+        }
+    }
+
+    // Плавный полноэкранный просмотр статьи
+    AnimatedVisibility(
+        visible = activeArticle != null,
+        enter = slideInVertically(initialOffsetY = { it / 2 }, animationSpec = tween(260)) + fadeIn(),
+        exit = slideOutVertically(targetOffsetY = { it / 2 }, animationSpec = tween(200)) + fadeOut()
+    ) {
+        activeArticle?.let { art ->
+            BackHandler {
+                tts?.stop(); isTtsSpeaking = false
+                activeArticle = null
+            }
+            val isOffline = offlineList.any { it.title == art.title && it.lang == art.lang }
+            val isFav = favorites.any { it.title == art.title && it.lang == art.lang }
+
+            Scaffold(
+                topBar = {
+                    TopAppBar(
+                        title = { Text(art.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        navigationIcon = {
+                            IconButton(onClick = { tts?.stop(); isTtsSpeaking = false; activeArticle = null }) {
+                                Icon(Icons.Rounded.ArrowBack, "Назад")
+                            }
+                        },
+                        actions = {
+                            IconButton(onClick = { speakArticle(art) }) {
+                                Icon(if (isTtsSpeaking) Icons.Rounded.StopCircle else Icons.Rounded.RecordVoiceOver, "Озвучить")
+                            }
+                            IconButton(onClick = { toggleOffline(art) }) {
+                                Icon(if (isOffline) Icons.Rounded.DownloadDone else Icons.Rounded.Download, "Офлайн")
+                            }
+                            IconButton(onClick = { toggleFavorite(art) }) {
+                                Icon(if (isFav) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, "Избранное")
+                            }
+                            IconButton(onClick = {
+                                val intent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, "${art.title}\nhttps://${art.lang}.wikipedia.org/wiki/${URLEncoder.encode(art.title, "UTF-8")}")
+                                }
+                                context.startActivity(Intent.createChooser(intent, "Поделиться"))
+                            }) { Icon(Icons.Rounded.Share, "Поделиться") }
+                        }
+                    )
+                }
+            ) { p ->
+                Column(
+                    Modifier.fillMaxSize().padding(p).verticalScroll(rememberScrollState()).padding(16.dp)
+                ) {
+                    if (!art.imageUrl.isNullOrEmpty()) {
+                        AsyncImage(
+                            model = art.imageUrl, contentDescription = art.title, contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxWidth().height(210.dp).clip(RoundedCornerShape(20.dp))
+                        )
+                        Spacer(Modifier.height(14.dp))
+                    }
+                    Text(art.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        art.fullText.ifEmpty { art.snippet },
+                        fontSize = fontSize.sp,
+                        lineHeight = (fontSize * 1.55f).sp
+                    )
+                    Spacer(Modifier.height(32.dp))
+                }
+            }
+        }
+    }
+
+    if (activeArticle != null) return
+
+    Scaffold(
+        topBar = {
+            if (currentTab == 0) {
+                Column(
+                    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                ) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = { Text("Поиск в Википедии ($lang)...") },
+                        singleLine = true,
+                        shape = CircleShape,
+                        leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                        trailingIcon = {
+                            if (query.isNotEmpty()) {
+                                IconButton(onClick = { doSearch(query) }) { Icon(Icons.Rounded.ArrowForward, "Найти") }
+                            }
+                        }
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        item {
+                            AssistChip(
+                                onClick = { openRandomArticle() },
+                                label = { Text("Случайная") },
+                                leadingIcon = { Icon(Icons.Rounded.Casino, null, Modifier.size(18.dp)) }
+                            )
+                        }
+                        items(listOf("Космос", "Linux", "Python", "Украина", "Искусственный интеллект")) { topic ->
+                            FilterChip(
+                                selected = query == topic,
+                                onClick = { query = topic; doSearch(topic) },
+                                label = { Text(topic) }
+                            )
+                        }
+                    }
+                }
+            } else {
+                TopAppBar(
+                    title = {
+                        Text(when (currentTab) { 1 -> "Офлайн"; 2 -> "Избранное"; 3 -> "История"; else -> "Настройки" })
+                    },
+                    actions = {
+                        if (currentTab == 3 && history.isNotEmpty()) {
+                            IconButton(onClick = {
+                                history = emptyList()
+                                store.saveList("history", emptyList())
+                            }) { Icon(Icons.Rounded.DeleteSweep, "Очистить") }
+                        }
+                    }
+                )
+            }
+        },
+        bottomBar = {
+            NavigationBar {
+                NavigationBarItem(selected = currentTab == 0, onClick = { currentTab = 0 }, icon = { Icon(Icons.Rounded.Search, null) }, label = { Text("Поиск") })
+                NavigationBarItem(selected = currentTab == 1, onClick = { currentTab = 1 }, icon = { Icon(Icons.Rounded.DownloadDone, null) }, label = { Text("Офлайн") })
+                NavigationBarItem(selected = currentTab == 2, onClick = { currentTab = 2 }, icon = { Icon(Icons.Rounded.Bookmark, null) }, label = { Text("Избр.") })
+                NavigationBarItem(selected = currentTab == 3, onClick = { currentTab = 3 }, icon = { Icon(Icons.Rounded.History, null) }, label = { Text("История") })
+                NavigationBarItem(selected = currentTab == 4, onClick = { currentTab = 4 }, icon = { Icon(Icons.Rounded.Settings, null) }, label = { Text("Опции") })
+            }
+        }
+    ) { padding ->
+        AnimatedContent(
+            targetState = currentTab,
+            transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(150)) },
+            modifier = Modifier.fillMaxSize().padding(padding),
+            label = "tab_anim"
+        ) { tab ->
+            if (tab == 4) {
+                LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    item {
+                        Text("Язык Википедии", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("ru" to "Русский", "uk" to "Українська", "en" to "English").forEach { (id, label) ->
+                                FilterChip(selected = lang == id, onClick = { lang = id; store.putString("lang", id) }, label = { Text(label) })
+                            }
+                        }
+                    }
+                    item {
+                        Text("Тема", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("system" to "Авто", "light" to "Светлая", "dark" to "Тёмная").forEach { (id, label) ->
+                                FilterChip(selected = themeMode == id, onClick = { onThemeChange(id) }, label = { Text(label) })
+                            }
+                        }
+                    }
+                    item {
+                        Text("Размер шрифта: ${fontSize.toInt()} sp", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Slider(
+                            value = fontSize, onValueChange = { fontSize = it; store.putFloat("fontSize", it) },
+                            valueRange = 13f..24f
+                        )
+                    }
+                    item {
+                        HorizontalDivider()
+                        Spacer(Modifier.height(8.dp))
+                        Text("WikipediaYou v1.0.0", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                        Text("Автор: drujok", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            } else {
+                val list = when (tab) { 0 -> searchResults; 1 -> offlineList; 2 -> favorites; else -> history }
+                when {
+                    tab == 0 && isLoading -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
+                    list.isEmpty() -> Box(Modifier.fillMaxSize(), Alignment.Center) {
+                        Text(when (tab) {
+                            0 -> "Введите запрос или нажмите «Случайная»"
+                            1 -> "Нет сохранённых офлайн-статей"
+                            2 -> "В избранном пока пусто"
+                            else -> "История пуста"
+                        })
+                    }
+                    else -> LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        items(list, key = { "${tab}_${it.lang}_${it.title}" }) { art ->
+                            ElevatedCard(
+                                modifier = Modifier.fillMaxWidth().animateContentSize().clickable { openArticle(art, forceOffline = (tab == 1)) },
+                                shape = RoundedCornerShape(18.dp)
+                            ) {
+                                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(art.title, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        if (art.snippet.isNotEmpty()) {
+                                            Spacer(Modifier.height(4.dp))
+                                            Text(art.snippet, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
+                                    if (tab == 3) {
+                                        IconButton(onClick = {
+                                            val upd = history.filter { it.title != art.title }
+                                            history = upd; store.saveList("history", upd)
+                                        }) { Icon(Icons.Rounded.DeleteOutline, "Удалить") }
+                                    }
+                                    if (tab == 1) {
+                                        IconButton(onClick = { toggleOffline(art) }) { Icon(Icons.Rounded.DeleteOutline, "Удалить") }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private suspend fun httpGet(urlStr: String): String = withContext(Dispatchers.IO) {
+    val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+        connectTimeout = 9000; readTimeout = 9000
+        setRequestProperty("User-Agent", "WikipediaYou/1.0 (Android; drujok)")
+    }
+    try { conn.inputStream.bufferedReader().use { it.readText() } } finally { conn.disconnect() }
+}
+
+private suspend fun searchWikipedia(query: String, lang: String): List<WikiArticle> {
+    val q = URLEncoder.encode(query, "UTF-8")
+    val url = "https://$lang.wikipedia.org/w/api.php?action=query&list=search&srsearch=$q&srlimit=25&format=json"
+    val arr = JSONObject(httpGet(url)).getJSONObject("query").getJSONArray("search")
+    return List(arr.length()) { i ->
+        val o = arr.getJSONObject(i)
+        val cleanSnippet = o.optString("snippet", "").replace(Regex("<[^>]*>"), "").replace("&quot;", "\"")
+        WikiArticle(title = o.getString("title"), snippet = cleanSnippet, lang = lang)
+    }
+}
+
+private suspend fun fetchArticleFull(title: String, lang: String): WikiArticle {
+    val t = URLEncoder.encode(title, "UTF-8")
+    val url = "https://$lang.wikipedia.org/w/api.php?action=query&prop=extracts|pageimages&explaintext=1&pithumbsize=800&titles=$t&format=json"
+    val pages = JSONObject(httpGet(url)).getJSONObject("query").getJSONObject("pages")
+    val key = pages.keys().next()
+    val p = pages.getJSONObject(key)
+    val thumb = p.optJSONObject("thumbnail")?.optString("source")
+    val extract = p.optString("extract", "Текст отсутствует.")
+    return WikiArticle(title = p.optString("title", title), snippet = extract.take(140), fullText = extract, imageUrl = thumb, lang = lang)
+}
+
+private suspend fun fetchRandomArticle(lang: String): WikiArticle {
+    val url = "https://$lang.wikipedia.org/w/api.php?action=query&list=random&rnnamespace=0&rnlimit=1&format=json"
+    val arr = JSONObject(httpGet(url)).getJSONObject("query").getJSONArray("random")
+    return fetchArticleFull(arr.getJSONObject(0).getString("title"), lang)
+}
