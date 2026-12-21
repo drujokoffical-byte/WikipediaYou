@@ -136,6 +136,8 @@ fun WikipediaYouApp(themeMode: String, onThemeChange: (String) -> Unit) {
     var currentTab by remember { mutableStateOf(0) } // 0=Поиск, 1=Офлайн, 2=Избранное, 3=История, 4=Настройки
     var lang by remember { mutableStateOf(store.getString("lang", "ru")) }
     var fontSize by remember { mutableStateOf(store.getFloat("fontSize", 16f)) }
+    var animSpeed by remember { mutableStateOf(store.getString("animSpeed", "smooth")) }
+    val animMs = when (animSpeed) { "off" -> 0; "fast" -> 150; else -> 320 }
     var query by remember { mutableStateOf("") }
 
     var searchResults by remember { mutableStateOf<List<WikiArticle>>(emptyList()) }
@@ -233,8 +235,8 @@ fun WikipediaYouApp(themeMode: String, onThemeChange: (String) -> Unit) {
     // Плавный полноэкранный просмотр статьи
     AnimatedVisibility(
         visible = activeArticle != null,
-        enter = slideInVertically(initialOffsetY = { it / 2 }, animationSpec = tween(260)) + fadeIn(),
-        exit = slideOutVertically(targetOffsetY = { it / 2 }, animationSpec = tween(200)) + fadeOut()
+        enter = slideInVertically(initialOffsetY = { it / 2 }, animationSpec = tween(animMs)) + fadeIn(tween(animMs)),
+        exit = slideOutVertically(targetOffsetY = { it / 2 }, animationSpec = tween(animMs)) + fadeOut(tween(animMs))
     ) {
         activeArticle?.let { art ->
             BackHandler {
@@ -366,7 +368,7 @@ fun WikipediaYouApp(themeMode: String, onThemeChange: (String) -> Unit) {
     ) { padding ->
         AnimatedContent(
             targetState = currentTab,
-            transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(150)) },
+            transitionSpec = { fadeIn(tween(animMs)) togetherWith fadeOut(tween(if (animMs == 0) 0 else animMs / 2)) },
             modifier = Modifier.fillMaxSize().padding(padding),
             label = "tab_anim"
         ) { tab ->
@@ -387,6 +389,19 @@ fun WikipediaYouApp(themeMode: String, onThemeChange: (String) -> Unit) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf("system" to "Авто", "light" to "Светлая", "dark" to "Тёмная").forEach { (id, label) ->
                                 FilterChip(selected = themeMode == id, onClick = { onThemeChange(id) }, label = { Text(label) })
+                            }
+                        }
+                    }
+                    item {
+                        Text("Анимации", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("off" to "Выкл", "fast" to "Быстрые", "smooth" to "Плавные").forEach { (id, label) ->
+                                FilterChip(
+                                    selected = animSpeed == id,
+                                    onClick = { animSpeed = id; store.putString("animSpeed", id) },
+                                    label = { Text(label) }
+                                )
                             }
                         }
                     }
@@ -422,7 +437,16 @@ fun WikipediaYouApp(themeMode: String, onThemeChange: (String) -> Unit) {
                                 modifier = Modifier.fillMaxWidth().animateContentSize().clickable { openArticle(art, forceOffline = (tab == 1)) },
                                 shape = RoundedCornerShape(18.dp)
                             ) {
-                                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    if (!art.imageUrl.isNullOrEmpty()) {
+                                        AsyncImage(
+                                            model = art.imageUrl,
+                                            contentDescription = art.title,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.size(64.dp).clip(RoundedCornerShape(12.dp))
+                                        )
+                                        Spacer(Modifier.width(12.dp))
+                                    }
                                     Column(Modifier.weight(1f)) {
                                         Text(art.title, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                         if (art.snippet.isNotEmpty()) {
@@ -459,13 +483,24 @@ private suspend fun httpGet(urlStr: String): String = withContext(Dispatchers.IO
 
 private suspend fun searchWikipedia(query: String, lang: String): List<WikiArticle> {
     val q = URLEncoder.encode(query, "UTF-8")
-    val url = "https://$lang.wikipedia.org/w/api.php?action=query&list=search&srsearch=$q&srlimit=25&format=json"
-    val arr = JSONObject(httpGet(url)).getJSONObject("query").getJSONArray("search")
-    return List(arr.length()) { i ->
-        val o = arr.getJSONObject(i)
-        val cleanSnippet = o.optString("snippet", "").replace(Regex("<[^>]*>"), "").replace("&quot;", "\"")
-        WikiArticle(title = o.getString("title"), snippet = cleanSnippet, lang = lang)
+    val url = "https://$lang.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=$q&gsrlimit=25&prop=pageimages|extracts&exintro=1&explaintext=1&exchars=140&piprop=thumbnail&pithumbsize=300&format=json"
+    val resp = JSONObject(httpGet(url))
+    val pages = resp.optJSONObject("query")?.optJSONObject("pages") ?: return emptyList()
+    val list = mutableListOf<WikiArticle>()
+    val keys = pages.keys()
+    while (keys.hasNext()) {
+        val p = pages.getJSONObject(keys.next())
+        val thumb = p.optJSONObject("thumbnail")?.optString("source")
+        list.add(
+            WikiArticle(
+                title = p.optString("title", "Без названия"),
+                snippet = p.optString("extract", "").replace("\n", " "),
+                imageUrl = thumb,
+                lang = lang
+            )
+        )
     }
+    return list
 }
 
 private suspend fun fetchArticleFull(title: String, lang: String): WikiArticle {
