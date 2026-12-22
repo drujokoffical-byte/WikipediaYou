@@ -56,6 +56,142 @@ data class WikiArticle(
     val savedAt: Long = System.currentTimeMillis()
 )
 
+data class AppStrings(
+    val searchPlaceholder: String,
+    val random: String,
+    val tabSearch: String,
+    val tabOffline: String,
+    val tabFav: String,
+    val tabHistory: String,
+    val tabOptions: String,
+    val offlineTitle: String,
+    val favTitle: String,
+    val historyTitle: String,
+    val optionsTitle: String,
+    val emptySearch: String,
+    val emptyOffline: String,
+    val emptyFav: String,
+    val emptyHistory: String,
+    val langTitle: String,
+    val themeTitle: String,
+    val themeAuto: String,
+    val themeLight: String,
+    val themeDark: String,
+    val animTitle: String,
+    val animOff: String,
+    val animFast: String,
+    val animSmooth: String,
+    val fontSize: String,
+    val checkUpdates: String,
+    val openInWiki: String,
+    val minRead: String,
+    val chooseLangTitle: String,
+    val chooseLangText: String,
+    val topics: List<String>
+)
+
+fun getStrings(lang: String): AppStrings = when (lang) {
+    "uk" -> AppStrings(
+        searchPlaceholder = "Пошук у Вікіпедії (uk)...",
+        random = "Випадкова",
+        tabSearch = "Пошук",
+        tabOffline = "Офлайн",
+        tabFav = "Обране",
+        tabHistory = "Історія",
+        tabOptions = "Опції",
+        offlineTitle = "Офлайн",
+        favTitle = "Обране",
+        historyTitle = "Історія",
+        optionsTitle = "Налаштування",
+        emptySearch = "Введіть запит або натисніть «Випадкова»",
+        emptyOffline = "Немає збережених офлайн-статей",
+        emptyFav = "В обраному поки порожньо",
+        emptyHistory = "Історія порожня",
+        langTitle = "Мова Вікіпедії та інтерфейсу",
+        themeTitle = "Тема",
+        themeAuto = "Авто",
+        themeLight = "Світла",
+        themeDark = "Темна",
+        animTitle = "Анімації",
+        animOff = "Вимк",
+        animFast = "Швидкі",
+        animSmooth = "Плавні",
+        fontSize = "Розмір шрифту",
+        checkUpdates = "Перевірити оновлення",
+        openInWiki = "Відкрити у Вікіпедії",
+        minRead = "хв читання",
+        chooseLangTitle = "Оберіть мову / Choose language",
+        chooseLangText = "Цю мову можна буде будь-коли змінити в налаштуваннях.",
+        topics = listOf("Космос", "Linux", "Python", "Україна", "Штучний інтелект")
+    )
+    "en" -> AppStrings(
+        searchPlaceholder = "Search Wikipedia (en)...",
+        random = "Random",
+        tabSearch = "Search",
+        tabOffline = "Offline",
+        tabFav = "Saved",
+        tabHistory = "History",
+        tabOptions = "Options",
+        offlineTitle = "Offline",
+        favTitle = "Saved",
+        historyTitle = "History",
+        optionsTitle = "Settings",
+        emptySearch = "Type a query or tap Random",
+        emptyOffline = "No saved offline articles",
+        emptyFav = "No favorites yet",
+        emptyHistory = "History is empty",
+        langTitle = "Wikipedia & App Language",
+        themeTitle = "Theme",
+        themeAuto = "Auto",
+        themeLight = "Light",
+        themeDark = "Dark",
+        animTitle = "Animations",
+        animOff = "Off",
+        animFast = "Fast",
+        animSmooth = "Smooth",
+        fontSize = "Font size",
+        checkUpdates = "Check updates",
+        openInWiki = "Open in Wikipedia",
+        minRead = "min read",
+        chooseLangTitle = "Choose language",
+        chooseLangText = "You can change it anytime in Settings.",
+        topics = listOf("Space", "Linux", "Python", "Science", "Artificial intelligence")
+    )
+    else -> AppStrings(
+        searchPlaceholder = "Поиск в Википедии (ru)...",
+        random = "Случайная",
+        tabSearch = "Поиск",
+        tabOffline = "Офлайн",
+        tabFav = "Избр.",
+        tabHistory = "История",
+        tabOptions = "Опции",
+        offlineTitle = "Офлайн",
+        favTitle = "Избранное",
+        historyTitle = "История",
+        optionsTitle = "Настройки",
+        emptySearch = tr.emptySearch,
+        emptyOffline = tr.emptyOffline,
+        emptyFav = tr.emptyFav,
+        emptyHistory = tr.emptyHistory,
+        langTitle = "Язык Википедии и интерфейса",
+        themeTitle = "Тема",
+        themeAuto = "Авто",
+        themeLight = "Светлая",
+        themeDark = "Тёмная",
+        animTitle = "Анимации",
+        animOff = "Выкл",
+        animFast = "Быстрые",
+        animSmooth = "Плавные",
+        fontSize = "Размер шрифта",
+        checkUpdates = "Проверить обновления",
+        openInWiki = "Открыть в Википедии",
+        minRead = "мин чтения",
+        chooseLangTitle = "Выберите язык / Choose language",
+        chooseLangText = "Язык можно изменить в любой момент в настройках.",
+        topics = listOf("Космос", "Linux", "Python", "Наука", "Искусственный интеллект")
+    )
+}
+
 class WikiStore(context: Context) {
     private val prefs = context.getSharedPreferences("wikipediayou_store", Context.MODE_PRIVATE)
 
@@ -136,6 +272,8 @@ fun WikipediaYouApp(themeMode: String, onThemeChange: (String) -> Unit) {
 
     var currentTab by remember { mutableStateOf(0) } // 0=Поиск, 1=Офлайн, 2=Избранное, 3=История, 4=Настройки
     var lang by remember { mutableStateOf(store.getString("lang", "ru")) }
+    var langPicked by remember { mutableStateOf(store.getString("lang_picked", "false") == "true") }
+    val tr = remember(lang) { getStrings(lang) }
     var fontSize by remember { mutableStateOf(store.getFloat("fontSize", 16f)) }
     var animSpeed by remember { mutableStateOf(store.getString("animSpeed", "smooth")) }
     val animMs = when (animSpeed) { "off" -> 0; "fast" -> 150; else -> 320 }
@@ -233,6 +371,31 @@ fun WikipediaYouApp(themeMode: String, onThemeChange: (String) -> Unit) {
         }
     }
 
+    if (!langPicked) {
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text(tr.chooseLangTitle) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(tr.chooseLangText)
+                    Spacer(Modifier.height(4.dp))
+                    listOf("ru" to "🇷🇺 Русский", "uk" to "🇺🇦 Українська", "en" to "🇬🇧 English").forEach { (id, label) ->
+                        Button(
+                            onClick = {
+                                lang = id
+                                langPicked = true
+                                store.putString("lang", id)
+                                store.putString("lang_picked", "true")
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text(label) }
+                    }
+                }
+            },
+            confirmButton = {}
+        )
+    }
+
     // Плавный полноэкранный просмотр статьи
     AnimatedVisibility(
         visible = activeArticle != null,
@@ -292,11 +455,11 @@ fun WikipediaYouApp(themeMode: String, onThemeChange: (String) -> Unit) {
                     val readMin = maxOf(1, words / 180)
                     Spacer(Modifier.height(6.dp))
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("⏱ ~$readMin мин чтения", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("⏱ ~$readMin ${tr.minRead}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         TextButton(onClick = {
                             val url = "https://${art.lang}.wikipedia.org/wiki/${URLEncoder.encode(art.title, "UTF-8")}"
                             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                        }) { Text("Открыть в Википедии") }
+                        }) { Text(tr.openInWiki) }
                     }
                     Spacer(Modifier.height(6.dp))
                     Text(
@@ -323,7 +486,7 @@ fun WikipediaYouApp(themeMode: String, onThemeChange: (String) -> Unit) {
                         value = query,
                         onValueChange = { query = it },
                         modifier = Modifier.fillMaxWidth(),
-                        placeholder = { Text("Поиск в Википедии ($lang)...") },
+                        placeholder = { Text(tr.searchPlaceholder) },
                         singleLine = true,
                         shape = CircleShape,
                         leadingIcon = { Icon(Icons.Rounded.Search, null) },
@@ -338,11 +501,11 @@ fun WikipediaYouApp(themeMode: String, onThemeChange: (String) -> Unit) {
                         item {
                             AssistChip(
                                 onClick = { openRandomArticle() },
-                                label = { Text("Случайная") },
+                                label = { Text(tr.random) },
                                 leadingIcon = { Icon(Icons.Rounded.Casino, null, Modifier.size(18.dp)) }
                             )
                         }
-                        items(listOf("Космос", "Linux", "Python", "Украина", "Искусственный интеллект")) { topic ->
+                        items(tr.topics) { topic ->
                             FilterChip(
                                 selected = query == topic,
                                 onClick = { query = topic; doSearch(topic) },
@@ -354,7 +517,7 @@ fun WikipediaYouApp(themeMode: String, onThemeChange: (String) -> Unit) {
             } else {
                 TopAppBar(
                     title = {
-                        Text(when (currentTab) { 1 -> "Офлайн"; 2 -> "Избранное"; 3 -> "История"; else -> "Настройки" })
+                        Text(when (currentTab) { 1 -> tr.offlineTitle; 2 -> tr.favTitle; 3 -> tr.historyTitle; else -> tr.optionsTitle })
                     },
                     actions = {
                         if (currentTab == 3 && history.isNotEmpty()) {
@@ -369,11 +532,11 @@ fun WikipediaYouApp(themeMode: String, onThemeChange: (String) -> Unit) {
         },
         bottomBar = {
             NavigationBar {
-                NavigationBarItem(selected = currentTab == 0, onClick = { currentTab = 0 }, icon = { Icon(Icons.Rounded.Search, null) }, label = { Text("Поиск") })
-                NavigationBarItem(selected = currentTab == 1, onClick = { currentTab = 1 }, icon = { Icon(Icons.Rounded.DownloadDone, null) }, label = { Text("Офлайн") })
-                NavigationBarItem(selected = currentTab == 2, onClick = { currentTab = 2 }, icon = { Icon(Icons.Rounded.Bookmark, null) }, label = { Text("Избр.") })
-                NavigationBarItem(selected = currentTab == 3, onClick = { currentTab = 3 }, icon = { Icon(Icons.Rounded.History, null) }, label = { Text("История") })
-                NavigationBarItem(selected = currentTab == 4, onClick = { currentTab = 4 }, icon = { Icon(Icons.Rounded.Settings, null) }, label = { Text("Опции") })
+                NavigationBarItem(selected = currentTab == 0, onClick = { currentTab = 0 }, icon = { Icon(Icons.Rounded.Search, null) }, label = { Text(tr.tabSearch) })
+                NavigationBarItem(selected = currentTab == 1, onClick = { currentTab = 1 }, icon = { Icon(Icons.Rounded.DownloadDone, null) }, label = { Text(tr.tabOffline) })
+                NavigationBarItem(selected = currentTab == 2, onClick = { currentTab = 2 }, icon = { Icon(Icons.Rounded.Bookmark, null) }, label = { Text(tr.tabFav) })
+                NavigationBarItem(selected = currentTab == 3, onClick = { currentTab = 3 }, icon = { Icon(Icons.Rounded.History, null) }, label = { Text(tr.tabHistory) })
+                NavigationBarItem(selected = currentTab == 4, onClick = { currentTab = 4 }, icon = { Icon(Icons.Rounded.Settings, null) }, label = { Text(tr.tabOptions) })
             }
         }
     ) { padding ->
@@ -386,28 +549,28 @@ fun WikipediaYouApp(themeMode: String, onThemeChange: (String) -> Unit) {
             if (tab == 4) {
                 LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     item {
-                        Text("Язык Википедии", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text(tr.langTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf("ru" to "Русский", "uk" to "Українська", "en" to "English").forEach { (id, label) ->
-                                FilterChip(selected = lang == id, onClick = { lang = id; store.putString("lang", id) }, label = { Text(label) })
+                                FilterChip(selected = lang == id, onClick = { lang = id; store.putString("lang", id); searchResults = emptyList() }, label = { Text(label) })
                             }
                         }
                     }
                     item {
-                        Text("Тема", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text(tr.themeTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("system" to "Авто", "light" to "Светлая", "dark" to "Тёмная").forEach { (id, label) ->
+                            listOf("system" to tr.themeAuto, "light" to tr.themeLight, "dark" to tr.themeDark).forEach { (id, label) ->
                                 FilterChip(selected = themeMode == id, onClick = { onThemeChange(id) }, label = { Text(label) })
                             }
                         }
                     }
                     item {
-                        Text("Анимации", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text(tr.animTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("off" to "Выкл", "fast" to "Быстрые", "smooth" to "Плавные").forEach { (id, label) ->
+                            listOf("off" to tr.animOff, "fast" to tr.animFast, "smooth" to tr.animSmooth).forEach { (id, label) ->
                                 FilterChip(
                                     selected = animSpeed == id,
                                     onClick = { animSpeed = id; store.putString("animSpeed", id) },
@@ -417,7 +580,7 @@ fun WikipediaYouApp(themeMode: String, onThemeChange: (String) -> Unit) {
                         }
                     }
                     item {
-                        Text("Размер шрифта: ${fontSize.toInt()} sp", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text("${tr.fontSize}: ${fontSize.toInt()} sp", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Slider(
                             value = fontSize, onValueChange = { fontSize = it; store.putFloat("fontSize", it) },
                             valueRange = 13f..24f
@@ -426,7 +589,7 @@ fun WikipediaYouApp(themeMode: String, onThemeChange: (String) -> Unit) {
                     item {
                         HorizontalDivider()
                         Spacer(Modifier.height(8.dp))
-                        Text("WikipediaYou v1.1.0", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                        Text("WikipediaYou v1.2.0", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                         Text("Автор: drujok", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(10.dp))
                         Button(onClick = {
@@ -444,7 +607,7 @@ fun WikipediaYouApp(themeMode: String, onThemeChange: (String) -> Unit) {
                         }) {
                             Icon(Icons.Rounded.SystemUpdate, null)
                             Spacer(Modifier.width(8.dp))
-                            Text("Проверить обновления")
+                            Text(tr.checkUpdates)
                         }
                     }
                 }
@@ -454,10 +617,10 @@ fun WikipediaYouApp(themeMode: String, onThemeChange: (String) -> Unit) {
                     tab == 0 && isLoading -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
                     list.isEmpty() -> Box(Modifier.fillMaxSize(), Alignment.Center) {
                         Text(when (tab) {
-                            0 -> "Введите запрос или нажмите «Случайная»"
-                            1 -> "Нет сохранённых офлайн-статей"
-                            2 -> "В избранном пока пусто"
-                            else -> "История пуста"
+                            0 -> tr.emptySearch
+                            1 -> tr.emptyOffline
+                            2 -> tr.emptyFav
+                            else -> tr.emptyHistory
                         })
                     }
                     else -> LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
