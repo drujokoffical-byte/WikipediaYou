@@ -2,6 +2,7 @@ package com.drujok.wikipediayou
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
@@ -287,7 +288,17 @@ fun WikipediaYouApp(themeMode: String, onThemeChange: (String) -> Unit) {
                         Spacer(Modifier.height(14.dp))
                     }
                     Text(art.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(10.dp))
+                    val words = art.fullText.split(Regex("\\s+")).count { it.isNotBlank() }
+                    val readMin = maxOf(1, words / 180)
+                    Spacer(Modifier.height(6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("⏱ ~$readMin мин чтения", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        TextButton(onClick = {
+                            val url = "https://${art.lang}.wikipedia.org/wiki/${URLEncoder.encode(art.title, "UTF-8")}"
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        }) { Text("Открыть в Википедии") }
+                    }
+                    Spacer(Modifier.height(6.dp))
                     Text(
                         art.fullText.ifEmpty { art.snippet },
                         fontSize = fontSize.sp,
@@ -415,8 +426,26 @@ fun WikipediaYouApp(themeMode: String, onThemeChange: (String) -> Unit) {
                     item {
                         HorizontalDivider()
                         Spacer(Modifier.height(8.dp))
-                        Text("WikipediaYou v1.0.0", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                        Text("WikipediaYou v1.1.0", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                         Text("Автор: drujok", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(10.dp))
+                        Button(onClick = {
+                            scope.launch {
+                                val latest = runCatching { checkLatestRelease() }.getOrNull()
+                                if (latest == null) {
+                                    Toast.makeText(context, "Не удалось проверить обновления", Toast.LENGTH_SHORT).show()
+                                } else if (latest.first != "v1.1.0") {
+                                    Toast.makeText(context, "Доступно обновление: ${latest.first}", Toast.LENGTH_LONG).show()
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(latest.second)))
+                                } else {
+                                    Toast.makeText(context, "У вас последняя версия (v1.1.0)", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }) {
+                            Icon(Icons.Rounded.SystemUpdate, null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Проверить обновления")
+                        }
                     }
                 }
             } else {
@@ -518,4 +547,12 @@ private suspend fun fetchRandomArticle(lang: String): WikiArticle {
     val url = "https://$lang.wikipedia.org/w/api.php?action=query&list=random&rnnamespace=0&rnlimit=1&format=json"
     val arr = JSONObject(httpGet(url)).getJSONObject("query").getJSONArray("random")
     return fetchArticleFull(arr.getJSONObject(0).getString("title"), lang)
+}
+
+
+private suspend fun checkLatestRelease(): Pair<String, String> {
+    val json = JSONObject(httpGet("https://api.github.com/repos/drujokoffical-byte/WikipediaYou/releases/latest"))
+    val tag = json.optString("tag_name", "v1.1.0")
+    val htmlUrl = json.optString("html_url", "https://github.com/drujokoffical-byte/WikipediaYou/releases")
+    return tag to htmlUrl
 }
