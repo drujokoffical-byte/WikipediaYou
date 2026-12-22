@@ -26,6 +26,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
+import java.io.File
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -274,6 +283,48 @@ fun WikipediaYouApp(themeMode: String, onThemeChange: (String) -> Unit) {
     var lang by remember { mutableStateOf(store.getString("lang", "ru")) }
     var langPicked by remember { mutableStateOf(store.getString("lang_picked", "false") == "true") }
     val tr = remember(lang) { getStrings(lang) }
+    var userAvatarId by remember { mutableStateOf(store.getString("user_avatar_id", "av_0")) }
+    var customAvatarPath by remember { mutableStateOf(store.getString("custom_avatar_path", "")) }
+    var showAvatarPicker by remember { mutableStateOf(false) }
+
+    val avatarPresets = remember {
+        listOf(
+            "av_0" to ("📚" to 0xFF1E88E5),
+            "av_1" to ("🚀" to 0xFF5E35B1),
+            "av_2" to ("🧠" to 0xFFD81B60),
+            "av_3" to ("🌌" to 0xFF283593),
+            "av_4" to ("🦊" to 0xFFEF6C00),
+            "av_5" to ("🐱" to 0xFF8E24AA),
+            "av_6" to ("🐺" to 0xFF455A64),
+            "av_7" to ("🐼" to 0xFF2E7D32),
+            "av_8" to ("🤖" to 0xFF00838F),
+            "av_9" to ("⚡" to 0xFFF9A825),
+            "av_10" to ("🔥" to 0xFFC62828),
+            "av_11" to ("🌙" to 0xFF37474F),
+            "av_12" to ("🎮" to 0xFF6A1B9A),
+            "av_13" to ("🎧" to 0xFF00695C),
+            "av_14" to ("🌍" to 0xFF1565C0),
+            "av_15" to ("⭐" to 0xFFAD1457)
+        )
+    }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                val dest = File(context.filesDir, "user_avatar_${System.currentTimeMillis()}.jpg")
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    dest.outputStream().use { output -> input.copyTo(output) }
+                }
+                customAvatarPath = dest.absolutePath
+                userAvatarId = "custom"
+                store.putString("custom_avatar_path", customAvatarPath)
+                store.putString("user_avatar_id", "custom")
+                showAvatarPicker = false
+            }
+        }
+    }
     var fontSize by remember { mutableStateOf(store.getFloat("fontSize", 16f)) }
     var animSpeed by remember { mutableStateOf(store.getString("animSpeed", "smooth")) }
     val animMs = when (animSpeed) { "off" -> 0; "fast" -> 150; else -> 320 }
@@ -369,6 +420,57 @@ fun WikipediaYouApp(themeMode: String, onThemeChange: (String) -> Unit) {
             engine.speak(article.fullText.take(3500), TextToSpeech.QUEUE_FLUSH, null, "wiki_tts")
             isTtsSpeaking = true
         }
+    }
+
+    if (showAvatarPicker) {
+        AlertDialog(
+            onDismissRequest = { showAvatarPicker = false },
+            title = { Text(if (lang == "en") "Choose avatar" else if (lang == "uk") "Оберіть аватар" else "Выберите аватар") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(4),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.height(240.dp)
+                    ) {
+                        items(avatarPresets) { (id, pair) ->
+                            val (emoji, colorHex) = pair
+                            val selected = userAvatarId == id
+                            Box(
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .clip(CircleShape)
+                                    .background(androidx.compose.ui.graphics.Color(colorHex))
+                                    .then(
+                                        if (selected) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, CircleShape)
+                                        else Modifier
+                                    )
+                                    .clickable {
+                                        userAvatarId = id
+                                        store.putString("user_avatar_id", id)
+                                        showAvatarPicker = false
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(emoji, style = MaterialTheme.typography.headlineSmall)
+                            }
+                        }
+                    }
+                    Button(
+                        onClick = { photoPickerLauncher.launch("image/*") },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(if (lang == "en") "Upload from gallery" else if (lang == "uk") "Завантажити з галереї" else "Загрузить свою из галереи")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showAvatarPicker = false }) {
+                    Text(if (lang == "en") "Close" else if (lang == "uk") "Закрити" else "Закрыть")
+                }
+            }
+        )
     }
 
     if (!langPicked) {
@@ -567,6 +669,51 @@ fun WikipediaYouApp(themeMode: String, onThemeChange: (String) -> Unit) {
                         }
                     }
                     item {
+                        Card(
+                            onClick = { showAvatarPicker = true },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(20.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (userAvatarId == "custom" && customAvatarPath.isNotEmpty() && File(customAvatarPath).exists()) {
+                                    AsyncImage(
+                                        model = File(customAvatarPath),
+                                        contentDescription = "Avatar",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.size(64.dp).clip(CircleShape)
+                                    )
+                                } else {
+                                    val preset = avatarPresets.find { it.first == userAvatarId }?.second ?: ("📚" to 0xFF1E88E5)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(64.dp)
+                                            .clip(CircleShape)
+                                            .background(androidx.compose.ui.graphics.Color(preset.second)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(preset.first, style = MaterialTheme.typography.headlineMedium)
+                                    }
+                                }
+                                Spacer(Modifier.width(16.dp))
+                                Column {
+                                    Text(
+                                        if (lang == "en") "Profile avatar" else if (lang == "uk") "Аватар профілю" else "Аватар профиля",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        if (lang == "en") "Tap to choose or upload photo" else if (lang == "uk") "Натисніть, щоб обрати або завантажити" else "Нажмите, чтобы выбрать или загрузить фото",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    item {
                         Text(tr.animTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -589,7 +736,7 @@ fun WikipediaYouApp(themeMode: String, onThemeChange: (String) -> Unit) {
                     item {
                         HorizontalDivider()
                         Spacer(Modifier.height(8.dp))
-                        Text("WikipediaYou v1.2.0", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                        Text("WikipediaYou v1.3.0", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                         Text("Автор: drujok", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(10.dp))
                         Button(onClick = {
@@ -597,11 +744,11 @@ fun WikipediaYouApp(themeMode: String, onThemeChange: (String) -> Unit) {
                                 val latest = runCatching { checkLatestRelease() }.getOrNull()
                                 if (latest == null) {
                                     Toast.makeText(context, "Не удалось проверить обновления", Toast.LENGTH_SHORT).show()
-                                } else if (latest.first != "v1.1.0") {
+                                } else if (latest.first != "v1.3.0") {
                                     Toast.makeText(context, "Доступно обновление: ${latest.first}", Toast.LENGTH_LONG).show()
                                     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(latest.second)))
                                 } else {
-                                    Toast.makeText(context, "У вас последняя версия (v1.1.0)", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "У вас последняя версия (v1.3.0)", Toast.LENGTH_SHORT).show()
                                 }
                             }
                         }) {
