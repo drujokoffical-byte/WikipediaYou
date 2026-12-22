@@ -12,10 +12,77 @@
             android:name=".MainActivity"
             android:exported="true"
             android:windowSoftInputMode="adjustResize">
+            
+        </activity>
+    
+        <activity-alias
+            android:name=".MainActivityClassic"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@drawable/ic_wiki_classic"
+            android:roundIcon="@drawable/ic_wiki_classic"
+            android:label="WikipediaYou"
+            android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityDark"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_wiki_dark"
+            android:roundIcon="@drawable/ic_wiki_dark"
+            android:label="WikipediaYou"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityBlue"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_wiki_blue"
+            android:roundIcon="@drawable/ic_wiki_blue"
+            android:label="WikipediaYou"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityPurple"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_wiki_purple"
+            android:roundIcon="@drawable/ic_wiki_purple"
+            android:label="WikipediaYou"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityGold"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_wiki_gold"
+            android:roundIcon="@drawable/ic_wiki_gold"
+            android:label="WikipediaYou"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
     </application>
 </manifest>

@@ -2,6 +2,15 @@ package com.drujok.wikipediayou
 
 import android.content.Context
 import android.content.Intent
+import android.content.ComponentName
+import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
+
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -283,6 +292,19 @@ fun WikipediaYouApp(themeMode: String, onThemeChange: (String) -> Unit) {
     var lang by remember { mutableStateOf(store.getString("lang", "ru")) }
     var langPicked by remember { mutableStateOf(store.getString("lang_picked", "false") == "true") }
     val tr = remember(lang) { getStrings(lang) }
+    var currentIcon by remember { mutableStateOf(store.getString("app_icon", ".MainActivityClassic")) }
+    val shortcutPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                pinCustomShortcut(context, uri)
+                Toast.makeText(context, "Ярлык со своей фоткой создан!", Toast.LENGTH_SHORT).show()
+            }.onFailure {
+                Toast.makeText(context, "Не удалось создать ярлык", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
     var userAvatarId by remember { mutableStateOf(store.getString("user_avatar_id", "av_0")) }
     var customAvatarPath by remember { mutableStateOf(store.getString("custom_avatar_path", "")) }
     var showAvatarPicker by remember { mutableStateOf(false) }
@@ -714,6 +736,40 @@ fun WikipediaYouApp(themeMode: String, onThemeChange: (String) -> Unit) {
                         }
                     }
                     item {
+                        Text(
+                            if (lang == "en") "App icon" else if (lang == "uk") "Іконка застосунку" else "Иконка приложения",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(
+                                listOf(
+                                    ".MainActivityClassic" to (if (lang == "en") "Classic" else "Классика"),
+                                    ".MainActivityDark" to (if (lang == "en") "Dark" else "Тёмная"),
+                                    ".MainActivityBlue" to (if (lang == "en") "Blue" else "Синяя"),
+                                    ".MainActivityPurple" to (if (lang == "en") "Purple" else "Фиолетовая"),
+                                    ".MainActivityGold" to (if (lang == "en") "Gold" else "Золотая")
+                                )
+                            ) { (alias, label) ->
+                                FilterChip(
+                                    selected = currentIcon == alias,
+                                    onClick = {
+                                        currentIcon = alias
+                                        store.putString("app_icon", alias)
+                                        switchAppIcon(context, alias)
+                                        Toast.makeText(context, "Иконка изменена (лаунчер обновит за пару секунд)", Toast.LENGTH_SHORT).show()
+                                    },
+                                    label = { Text(label) }
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(onClick = { shortcutPicker.launch("image/*") }) {
+                            Text(if (lang == "en") "Create shortcut with own photo" else if (lang == "uk") "Ярлик зі своїм фото" else "Создать ярлык со своей фоткой")
+                        }
+                    }
+                    item {
                         Text(tr.animTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -865,4 +921,42 @@ private suspend fun checkLatestRelease(): Pair<String, String> {
     val tag = json.optString("tag_name", "v1.1.0")
     val htmlUrl = json.optString("html_url", "https://github.com/drujokoffical-byte/WikipediaYou/releases")
     return tag to htmlUrl
+}
+
+
+private fun switchAppIcon(context: Context, aliasName: String) {
+    val pm = context.packageManager
+    val pkg = context.packageName
+    val all = listOf(
+        ".MainActivityClassic",
+        ".MainActivityDark",
+        ".MainActivityBlue",
+        ".MainActivityPurple",
+        ".MainActivityGold"
+    )
+    for (name in all) {
+        val state = if (name == aliasName) {
+            PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+        } else {
+            PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+        }
+        pm.setComponentEnabledSetting(
+            ComponentName(pkg, pkg + name),
+            state,
+            PackageManager.DONT_KILL_APP
+        )
+    }
+}
+
+private fun pinCustomShortcut(context: Context, imageUri: Uri) {
+    val bmp = context.contentResolver.openInputStream(imageUri)?.use { BitmapFactory.decodeStream(it) } ?: return
+    val intent = Intent(context, MainActivity::class.java).apply {
+        action = Intent.ACTION_MAIN
+    }
+    val shortcut = ShortcutInfoCompat.Builder(context, "custom_wiki_${System.currentTimeMillis()}")
+        .setShortLabel("WikipediaYou")
+        .setIcon(IconCompat.createWithBitmap(bmp))
+        .setIntent(intent)
+        .build()
+    ShortcutManagerCompat.requestPinShortcut(context, shortcut, null)
 }
